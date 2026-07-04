@@ -19,6 +19,7 @@ PlasmoidItem {
     toolTipSubText: busy ? "Refreshing…" : (allShortcuts.length + " global shortcuts")
 
     property bool busy: false
+    property string errorMessage: ""
     property var allShortcuts: []       // [{component, action, shortcut}]
     property var filteredShortcuts: []
     // Mirrors the search field's text. fullRepresentation is a separate Component scope, so
@@ -49,7 +50,20 @@ PlasmoidItem {
         connectedSources: []
         onNewData: (sourceName, data) => {
             disconnectSource(sourceName);
+            const exitCode = data ? data["exit code"] : -1;
+            const stderr = ((data && data["stderr"]) || "").toString().trim();
             const raw = ((data && data["stdout"]) || "").toString().trim();
+
+            if (exitCode !== 0) {
+                console.warn("shortcutscheatsheet: command failed (exit " + exitCode + "):", stderr || sourceName);
+                if (busy) {
+                    errorMessage = stderr
+                        ? "Error: " + stderr.split("\n")[0]
+                        : "Could not fetch shortcuts — is busctl installed?";
+                    busy = false;
+                }
+                return;
+            }
 
             if (sourceName.indexOf("allMainComponents") !== -1) {
                 // Each entry is [componentUnique, componentFriendly, "", ""]; we only need the
@@ -65,11 +79,11 @@ PlasmoidItem {
                 const sequences = parseJsonData(raw) || [];
                 const tuple = pendingShortcutQueue.shift();
                 if (tuple) {
-                    allShortcuts.push({
+                    allShortcuts = allShortcuts.concat([{
                         component: tuple[2] || tuple[0] || "",
                         action: tuple[3] || tuple[1] || "",
                         shortcut: KeyCodes.decodeShortcutList(sequences)
-                    });
+                    }]);
                 }
                 fetchNextShortcut();
             }
@@ -81,7 +95,7 @@ PlasmoidItem {
         // for `qdbus6`/`qdbus-qt6` and add a text parser for its nested-list output instead —
         // see SPEC.md "Risks".
         return "busctl --user call org.kde.kglobalaccel /kglobalaccel org.kde.KGlobalAccel "
-             + method + (argsStr ? " " + argsStr : "") + " --json=short 2>/dev/null";
+             + method + (argsStr ? " " + argsStr : "") + " --json=short";
     }
 
     function parseJsonData(raw) {
@@ -107,6 +121,7 @@ PlasmoidItem {
     function refresh() {
         busy = true;
         allShortcuts = [];
+        errorMessage = "";
         pendingComponents = [];
         pendingActionTuples = [];
         pendingShortcutQueue = [];
@@ -151,6 +166,11 @@ PlasmoidItem {
 
     onAllShortcutsChanged: applyFilter()
 
+    Connections {
+        target: Plasmoid.configuration
+        function onHideUnboundChanged() { root.applyFilter(); }
+    }
+
     fullRepresentation: Item {
         Layout.preferredWidth: Kirigami.Units.gridUnit * 26
         Layout.preferredHeight: Kirigami.Units.gridUnit * 32
@@ -192,10 +212,14 @@ PlasmoidItem {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 visible: !root.busy && root.filteredShortcuts.length === 0
-                iconName: "preferences-desktop-keyboard-shortcuts"
-                text: root.allShortcuts.length === 0
-                    ? "No shortcuts loaded yet"
-                    : "No shortcuts match your search"
+                icon.name: root.errorMessage
+                    ? "dialog-error"
+                    : "preferences-desktop-keyboard-shortcuts"
+                text: root.errorMessage
+                    ? root.errorMessage
+                    : (root.allShortcuts.length === 0
+                        ? "No shortcuts loaded yet"
+                        : "No shortcuts match your search")
             }
 
             QQC2.ScrollView {
@@ -224,7 +248,7 @@ PlasmoidItem {
                             PlasmaComponents3.Label {
                                 text: modelData.component
                                 opacity: 0.6
-                                font.pointSize: theme.smallestFont.pointSize
+                                font: Kirigami.Theme.smallFont
                             }
                         }
 

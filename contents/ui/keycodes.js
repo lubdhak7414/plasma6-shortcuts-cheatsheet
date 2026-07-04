@@ -44,7 +44,7 @@ const KEY_NAMES = {
 };
 
 function decodeShortcut(intVal) {
-    if (!intVal) {
+    if (intVal === 0 || intVal === undefined || intVal === null) {
         return "";
     }
 
