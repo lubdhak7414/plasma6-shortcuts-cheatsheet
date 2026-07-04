@@ -88,3 +88,17 @@ function decodeShortcutList(rawSequences) {
         .filter(s => s.length > 0)
         .join(" / ");
 }
+
+// Decodes a flat list of alternate shortcut key combinations (e.g. [key1, key2]).
+// This format is returned by allShortcutInfos() in the component interface.
+function decodeFlatShortcutList(ints) {
+    if (!ints || ints.length === 0) {
+        return "";
+    }
+    return ints
+        .filter(v => v !== 0)
+        .map(decodeShortcut)
+        .filter(s => s.length > 0)
+        .join(" / ");
+}
+

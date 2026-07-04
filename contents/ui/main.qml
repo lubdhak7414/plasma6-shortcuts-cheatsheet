@@ -20,18 +20,18 @@ PlasmoidItem {
 
     property bool busy: false
     property string errorMessage: ""
-    property var allShortcuts: []       // [{component, action, shortcut}]
+    property var allShortcuts: []       // [{component, action, shortcut, defaultShortcut, isCustomized}]
     property var filteredShortcuts: []
     // Mirrors the search field's text. fullRepresentation is a separate Component scope, so
     // applyFilter() (defined on root) can't reach an id declared inside it directly.
     property string searchQuery: ""
     property var pendingComponents: []
-    property var pendingActionTuples: []
-    property var pendingShortcutQueue: []
+    property var availableComponents: [i18n("All Components")]
+    property string selectedComponent: i18n("All Components")
 
     // "expanded" is PlasmoidItem's own property, not part of the Plasmoid attached object.
     onExpandedChanged: {
-        if (expanded && !busy) {
+        if (root.expanded && !root.busy) {
             refresh();
         }
     }
@@ -56,7 +56,10 @@ PlasmoidItem {
 
             if (exitCode !== 0) {
                 console.warn("shortcutscheatsheet: command failed (exit " + exitCode + "):", stderr || sourceName);
-                if (busy) {
+                if (sourceName.indexOf("allShortcutInfos") !== -1) {
+                    // Skip failed component and continue
+                    fetchNextComponentShortcuts();
+                } else if (busy) {
                     errorMessage = stderr
                         ? i18n("Error: %1", stderr.split("\n")[0])
                         : i18n("Could not fetch shortcuts — is busctl installed?");
@@ -65,27 +68,25 @@ PlasmoidItem {
                 return;
             }
 
-            if (sourceName.indexOf("allMainComponents") !== -1) {
-                // Each entry is [componentUnique, componentFriendly, "", ""]; we only need the
-                // unique id to fetch that component's actions.
-                const tuples = parseJsonData(raw) || [];
-                pendingComponents = tuples.map(t => t[0]).filter(Boolean);
-                fetchNextComponentActions();
-            } else if (sourceName.indexOf("allActionsForComponent") !== -1) {
-                const tuples = parseJsonData(raw) || [];
-                pendingActionTuples = pendingActionTuples.concat(tuples);
-                fetchNextComponentActions();
-            } else if (sourceName.indexOf("shortcutKeys") !== -1) {
-                const sequences = parseJsonData(raw) || [];
-                const tuple = pendingShortcutQueue.shift();
-                if (tuple) {
-                    allShortcuts = allShortcuts.concat([{
-                        component: tuple[2] || tuple[0] || "",
-                        action: tuple[3] || tuple[1] || "",
-                        shortcut: KeyCodes.decodeShortcutList(sequences)
-                    }]);
-                }
-                fetchNextShortcut();
+            if (sourceName.indexOf("allComponents") !== -1) {
+                const paths = parseJsonData(raw) || [];
+                pendingComponents = paths.filter(Boolean);
+                fetchNextComponentShortcuts();
+            } else if (sourceName.indexOf("allShortcutInfos") !== -1) {
+                const infos = parseJsonData(raw) || [];
+                const mapped = infos.map(info => {
+                    const activeKeys = info[6] || [];
+                    const defaultKeys = info[7] || [];
+                    return {
+                        component: info[3] || info[2] || "",
+                        action: info[1] || info[0] || "",
+                        shortcut: KeyCodes.decodeFlatShortcutList(activeKeys),
+                        defaultShortcut: KeyCodes.decodeFlatShortcutList(defaultKeys),
+                        isCustomized: isCustomized(activeKeys, defaultKeys)
+                    };
+                });
+                allShortcuts = allShortcuts.concat(mapped);
+                fetchNextComponentShortcuts();
             }
         }
     }
@@ -123,32 +124,45 @@ PlasmoidItem {
         allShortcuts = [];
         errorMessage = "";
         pendingComponents = [];
-        pendingActionTuples = [];
-        pendingShortcutQueue = [];
-        exec.connectSource(mkCmd("allMainComponents", ""));
+        exec.connectSource(mkCmd("allComponents", ""));
     }
 
-    function fetchNextComponentActions() {
+    function fetchNextComponentShortcuts() {
         if (pendingComponents.length > 0) {
-            const comp = pendingComponents.shift();
-            // allActionsForComponent's D-Bus signature takes "as" (array of strings), not "s" -
-            // it wants the componentUnique wrapped in a 1-element array.
-            exec.connectSource(mkCmd("allActionsForComponent", "as 1 " + quoteArg(comp)));
+            const path = pendingComponents.shift();
+            const cmd = "busctl --user call org.kde.kglobalaccel " + quoteArg(path) + " org.kde.kglobalaccel.Component allShortcutInfos --json=short";
+            exec.connectSource(cmd);
         } else {
-            pendingShortcutQueue = pendingActionTuples.slice();
-            fetchNextShortcut();
-        }
-    }
-
-    function fetchNextShortcut() {
-        if (pendingShortcutQueue.length === 0) {
+            updateUniqueComponents();
             busy = false;
             applyFilter();
-            return;
         }
-        const tuple = pendingShortcutQueue[0]; // peek — shifted in onNewData once the reply lands
-        const argStr = "as 4 " + tuple.map(quoteArg).join(" ");
-        exec.connectSource(mkCmd("shortcutKeys", argStr));
+    }
+
+    function isCustomized(active, defaultKeys) {
+        const act = (active || []).filter(v => v !== 0);
+        const def = (defaultKeys || []).filter(v => v !== 0);
+        if (act.length !== def.length) return true;
+        for (let i = 0; i < act.length; i++) {
+            if (act[i] !== def[i]) return true;
+        }
+        return false;
+    }
+
+    function updateUniqueComponents() {
+        const comps = {};
+        for (let i = 0; i < allShortcuts.length; i++) {
+            const c = allShortcuts[i].component;
+            if (c) {
+                comps[c] = true;
+            }
+        }
+        const sorted = Object.keys(comps).sort();
+        if (sorted.indexOf(selectedComponent) === -1) {
+            selectedComponent = i18n("All Components");
+        }
+        sorted.unshift(i18n("All Components"));
+        availableComponents = sorted;
     }
 
     // --- Filtering ---
@@ -156,8 +170,12 @@ PlasmoidItem {
     function applyFilter() {
         const query = root.searchQuery.toLowerCase();
         const hideUnbound = Plasmoid.configuration.hideUnbound;
+        const compFilter = root.selectedComponent;
+        const allCompsLabel = i18n("All Components");
+
         filteredShortcuts = allShortcuts.filter(s => {
             if (hideUnbound && !s.shortcut) return false;
+            if (compFilter && compFilter !== allCompsLabel && s.component !== compFilter) return false;
             if (!query) return true;
             return s.action.toLowerCase().indexOf(query) !== -1
                 || s.component.toLowerCase().indexOf(query) !== -1
@@ -182,6 +200,7 @@ PlasmoidItem {
             spacing: Kirigami.Units.smallSpacing
 
             RowLayout {
+                id: controlsRow
                 Layout.fillWidth: true
 
                 PlasmaComponents3.TextField {
@@ -209,11 +228,33 @@ PlasmoidItem {
                 }
             }
 
+            RowLayout {
+                id: filterRow
+                Layout.fillWidth: true
+                visible: !root.busy && root.allShortcuts.length > 0 && !root.errorMessage
+                spacing: Kirigami.Units.smallSpacing
+
+                PlasmaComponents3.Label {
+                    text: i18n("Component:")
+                }
+
+                PlasmaComponents3.ComboBox {
+                    id: componentComboBox
+                    Layout.fillWidth: true
+                    model: root.availableComponents
+                    currentIndex: root.availableComponents.indexOf(root.selectedComponent)
+                    onActivated: {
+                        root.selectedComponent = currentText;
+                        root.applyFilter();
+                    }
+                }
+            }
+
             PlasmaExtras.PlaceholderMessage {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 visible: !root.busy && (root.filteredShortcuts.length === 0 || root.errorMessage)
-                icon.name: root.errorMessage
+                iconName: root.errorMessage
                     ? "dialog-error"
                     : "preferences-desktop-keyboard-shortcuts"
                 text: root.errorMessage
@@ -241,11 +282,35 @@ PlasmoidItem {
                             Layout.fillWidth: true
                             spacing: 0
 
-                            PlasmaComponents3.Label {
-                                text: modelData.action
-                                elide: Text.ElideRight
+                            RowLayout {
                                 Layout.fillWidth: true
+                                spacing: Kirigami.Units.smallSpacing
+
+                                PlasmaComponents3.Label {
+                                    text: modelData.action
+                                    elide: Text.ElideRight
+                                    Layout.fillWidth: true
+                                }
+
+                                Rectangle {
+                                    visible: modelData.isCustomized
+                                    color: Kirigami.Theme.textColor
+                                    opacity: 0.15
+                                    radius: Kirigami.Units.smallSpacing / 2
+                                    implicitWidth: customLabel.implicitWidth + Kirigami.Units.smallSpacing * 2
+                                    implicitHeight: customLabel.implicitHeight + Kirigami.Units.smallSpacing
+                                    Layout.alignment: Qt.AlignVCenter
+
+                                    PlasmaComponents3.Label {
+                                        id: customLabel
+                                        anchors.centerIn: parent
+                                        text: i18n("Custom")
+                                        font.pointSize: Kirigami.Theme.smallFont.pointSize
+                                        font.bold: true
+                                    }
+                                }
                             }
+
                             PlasmaComponents3.Label {
                                 text: modelData.component
                                 opacity: 0.6
@@ -255,19 +320,12 @@ PlasmoidItem {
 
                         PlasmaComponents3.Label {
                             text: modelData.shortcut || "—"
-                            font.family: fixedFont.family
+                            font.family: "monospace"
                             horizontalAlignment: Text.AlignRight
                         }
                     }
                 }
             }
         }
-    }
-
-    // Resolved monospace/fixed-pitch font — avoids hardcoding a family name that may not
-    // exist on every system. Qt resolves "fixedFont" from the platform's defaults.
-    FontLoader {
-        id: fixedFont
-        name: "monospace"
     }
 }
