@@ -1,0 +1,18 @@
+{
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "Your Name"
+            }
+        ],
+        "Category": "System Information",
+        "Description": "Live-updating cheat sheet of your global keyboard shortcuts, read directly from KGlobalAccel so it's never out of date.",
+        "Icon": "preferences-desktop-keyboard-shortcuts",
+        "Id": "org.kde.plasma.shortcutscheatsheet",
+        "License": "GPL-3.0-or-later",
+        "Name": "Shortcuts Cheat Sheet",
+        "Version": "0.1"
+    },
+    "KPackageStructure": "Plasma/Applet",
+    "X-Plasma-API-Minimum-Version": "6.0"
+}
