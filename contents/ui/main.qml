@@ -15,8 +15,8 @@ PlasmoidItem {
     Plasmoid.icon: "preferences-desktop-keyboard-shortcuts"
     // toolTipMainText/toolTipSubText are PlasmoidItem's own properties (types.h), not part of
     // the Plasmoid attached object - only icon lives there.
-    toolTipMainText: "Shortcuts Cheat Sheet"
-    toolTipSubText: busy ? "Refreshing…" : (allShortcuts.length + " global shortcuts")
+    toolTipMainText: i18n("Shortcuts Cheat Sheet")
+    toolTipSubText: busy ? i18n("Refreshing…") : i18np("%1 global shortcut", "%1 global shortcuts", allShortcuts.length)
 
     property bool busy: false
     property string errorMessage: ""
@@ -31,7 +31,7 @@ PlasmoidItem {
 
     // "expanded" is PlasmoidItem's own property, not part of the Plasmoid attached object.
     onExpandedChanged: {
-        if (expanded) {
+        if (expanded && !busy) {
             refresh();
         }
     }
@@ -58,8 +58,8 @@ PlasmoidItem {
                 console.warn("shortcutscheatsheet: command failed (exit " + exitCode + "):", stderr || sourceName);
                 if (busy) {
                     errorMessage = stderr
-                        ? "Error: " + stderr.split("\n")[0]
-                        : "Could not fetch shortcuts — is busctl installed?";
+                        ? i18n("Error: %1", stderr.split("\n")[0])
+                        : i18n("Could not fetch shortcuts — is busctl installed?");
                     busy = false;
                 }
                 return;
@@ -69,7 +69,7 @@ PlasmoidItem {
                 // Each entry is [componentUnique, componentFriendly, "", ""]; we only need the
                 // unique id to fetch that component's actions.
                 const tuples = parseJsonData(raw) || [];
-                pendingComponents = tuples.map(t => t[0]);
+                pendingComponents = tuples.map(t => t[0]).filter(Boolean);
                 fetchNextComponentActions();
             } else if (sourceName.indexOf("allActionsForComponent") !== -1) {
                 const tuples = parseJsonData(raw) || [];
@@ -160,7 +160,8 @@ PlasmoidItem {
             if (hideUnbound && !s.shortcut) return false;
             if (!query) return true;
             return s.action.toLowerCase().indexOf(query) !== -1
-                || s.component.toLowerCase().indexOf(query) !== -1;
+                || s.component.toLowerCase().indexOf(query) !== -1
+                || (s.shortcut && s.shortcut.toLowerCase().indexOf(query) !== -1);
         });
     }
 
@@ -186,7 +187,7 @@ PlasmoidItem {
                 PlasmaComponents3.TextField {
                     id: searchField
                     Layout.fillWidth: true
-                    placeholderText: "Search shortcuts…"
+                    placeholderText: i18n("Search shortcuts…")
                     onTextChanged: {
                         root.searchQuery = text;
                         root.applyFilter();
@@ -202,7 +203,7 @@ PlasmoidItem {
 
                 PlasmaComponents3.ToolButton {
                     icon.name: "view-refresh"
-                    text: "Refresh"
+                    text: i18n("Refresh")
                     display: QQC2.AbstractButton.IconOnly
                     onClicked: root.refresh()
                 }
@@ -211,21 +212,21 @@ PlasmoidItem {
             PlasmaExtras.PlaceholderMessage {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                visible: !root.busy && root.filteredShortcuts.length === 0
+                visible: !root.busy && (root.filteredShortcuts.length === 0 || root.errorMessage)
                 icon.name: root.errorMessage
                     ? "dialog-error"
                     : "preferences-desktop-keyboard-shortcuts"
                 text: root.errorMessage
                     ? root.errorMessage
                     : (root.allShortcuts.length === 0
-                        ? "No shortcuts loaded yet"
-                        : "No shortcuts match your search")
+                        ? i18n("No shortcuts loaded yet")
+                        : i18n("No shortcuts match your search"))
             }
 
             QQC2.ScrollView {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                visible: !root.busy && root.filteredShortcuts.length > 0
+                visible: !root.busy && root.filteredShortcuts.length > 0 && !root.errorMessage
 
                 ListView {
                     id: shortcutView
@@ -254,12 +255,19 @@ PlasmoidItem {
 
                         PlasmaComponents3.Label {
                             text: modelData.shortcut || "—"
-                            font.family: "monospace"
+                            font.family: fixedFont.family
                             horizontalAlignment: Text.AlignRight
                         }
                     }
                 }
             }
         }
+    }
+
+    // Resolved monospace/fixed-pitch font — avoids hardcoding a family name that may not
+    // exist on every system. Qt resolves "fixedFont" from the platform's defaults.
+    FontLoader {
+        id: fixedFont
+        name: "monospace"
     }
 }

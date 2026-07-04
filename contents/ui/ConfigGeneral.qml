@@ -9,7 +9,7 @@ Kirigami.FormLayout {
 
     PlasmaComponents3.CheckBox {
         id: hideUnboundCheck
-        Kirigami.FormData.label: "Filtering:"
-        text: "Hide actions with no shortcut assigned"
+        Kirigami.FormData.label: i18n("Filtering:")
+        text: i18n("Hide actions with no shortcut assigned")
     }
 }

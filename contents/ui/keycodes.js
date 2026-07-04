@@ -84,7 +84,7 @@ function decodeShortcutList(rawSequences) {
         return "";
     }
     return rawSequences
-        .map(seq => decodeKeySequence(seq[0] || []))
+        .map(seq => decodeKeySequence((seq && seq[0]) || []))
         .filter(s => s.length > 0)
         .join(" / ");
 }
