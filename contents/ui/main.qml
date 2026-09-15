@@ -2,7 +2,6 @@ import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls as QQC2
 import org.kde.plasma.plasmoid
-import org.kde.plasma.core as PlasmaCore
 import org.kde.plasma.components as PlasmaComponents3
 import org.kde.plasma.extras as PlasmaExtras
 import org.kde.kirigami as Kirigami
@@ -21,6 +20,7 @@ PlasmoidItem {
     property bool busy: false
     property string errorMessage: ""
     property var allShortcuts: []       // [{component, action, shortcut, defaultShortcut, isCustomized}]
+    property var accumulatedShortcuts: []
     property var filteredShortcuts: []
     // Mirrors the search field's text. fullRepresentation is a separate Component scope, so
     // applyFilter() (defined on root) can't reach an id declared inside it directly.
@@ -69,23 +69,32 @@ PlasmoidItem {
             }
 
             if (sourceName.indexOf("allComponents") !== -1) {
-                const paths = parseJsonData(raw) || [];
-                pendingComponents = paths.filter(Boolean);
-                fetchNextComponentShortcuts();
+                const paths = parseJsonData(raw);
+                if (Array.isArray(paths)) {
+                    pendingComponents = paths.filter(Boolean);
+                    fetchNextComponentShortcuts();
+                } else {
+                    errorMessage = i18n("Failed to parse component list from system D-Bus.");
+                    busy = false;
+                }
             } else if (sourceName.indexOf("allShortcutInfos") !== -1) {
-                const infos = parseJsonData(raw) || [];
-                const mapped = infos.map(info => {
-                    const activeKeys = info[6] || [];
-                    const defaultKeys = info[7] || [];
-                    return {
-                        component: info[3] || info[2] || "",
-                        action: info[1] || info[0] || "",
-                        shortcut: KeyCodes.decodeFlatShortcutList(activeKeys),
-                        defaultShortcut: KeyCodes.decodeFlatShortcutList(defaultKeys),
-                        isCustomized: isCustomized(activeKeys, defaultKeys)
-                    };
-                });
-                allShortcuts = allShortcuts.concat(mapped);
+                const infos = parseJsonData(raw);
+                if (Array.isArray(infos)) {
+                    const mapped = infos.map(info => {
+                        const activeKeys = (info && info[6]) || [];
+                        const defaultKeys = (info && info[7]) || [];
+                        return {
+                            component: (info && (info[3] || info[2])) || "",
+                            action: (info && (info[1] || info[0])) || "",
+                            shortcut: KeyCodes.decodeFlatShortcutList(activeKeys, i18n),
+                            defaultShortcut: KeyCodes.decodeFlatShortcutList(defaultKeys, i18n),
+                            isCustomized: isCustomized(activeKeys, defaultKeys)
+                        };
+                    });
+                    accumulatedShortcuts = accumulatedShortcuts.concat(mapped);
+                } else {
+                    console.warn("shortcutscheatsheet: expected array of shortcut infos, got:", typeof infos);
+                }
                 fetchNextComponentShortcuts();
             }
         }
@@ -104,7 +113,11 @@ PlasmoidItem {
         try {
             // busctl --json=short always wraps return values in a "data" array, one element per
             // D-Bus out-arg. Every method we call here has exactly one out-arg, so unwrap it.
-            return JSON.parse(raw).data[0];
+            const parsed = JSON.parse(raw);
+            if (parsed && Array.isArray(parsed.data) && parsed.data.length > 0) {
+                return parsed.data[0];
+            }
+            return null;
         } catch (e) {
             console.warn("shortcutscheatsheet: could not parse busctl output:", raw, e);
             return null;
@@ -112,27 +125,28 @@ PlasmoidItem {
     }
 
     function quoteArg(s) {
-        // Builds a double-quoted shell argument for the "executable" DataSource, which runs the
-        // command through a shell. Escape everything double-quotes still let the shell interpret
-        // ($ expansion, backticks, nested quotes, backslash) so a component/action name containing
-        // shell metacharacters can't break out of the argument.
-        return "\"" + String(s).replace(/[\\"$`]/g, "\\$&") + "\"";
+        // Wraps argument in single quotes, escaping any single quotes inside it.
+        // This is shell-independent and prevents any shell interpretation or command injection.
+        return "'" + String(s).replace(/'/g, "'\\''") + "'";
     }
 
     function refresh() {
+        if (busy) return;
         busy = true;
         allShortcuts = [];
+        accumulatedShortcuts = [];
         errorMessage = "";
         pendingComponents = [];
         exec.connectSource(mkCmd("allComponents", ""));
     }
 
     function fetchNextComponentShortcuts() {
-        if (pendingComponents.length > 0) {
+        if (pendingComponents && pendingComponents.length > 0) {
             const path = pendingComponents.shift();
             const cmd = "busctl --user call org.kde.kglobalaccel " + quoteArg(path) + " org.kde.kglobalaccel.Component allShortcutInfos --json=short";
             exec.connectSource(cmd);
         } else {
+            allShortcuts = accumulatedShortcuts;
             updateUniqueComponents();
             busy = false;
             applyFilter();
@@ -140,8 +154,8 @@ PlasmoidItem {
     }
 
     function isCustomized(active, defaultKeys) {
-        const act = (active || []).filter(v => v !== 0);
-        const def = (defaultKeys || []).filter(v => v !== 0);
+        const act = (Array.isArray(active) ? active : []).filter(v => v !== 0);
+        const def = (Array.isArray(defaultKeys) ? defaultKeys : []).filter(v => v !== 0);
         if (act.length !== def.length) return true;
         for (let i = 0; i < act.length; i++) {
             if (act[i] !== def[i]) return true;
@@ -224,6 +238,7 @@ PlasmoidItem {
                     icon.name: "view-refresh"
                     text: i18n("Refresh")
                     display: QQC2.AbstractButton.IconOnly
+                    enabled: !root.busy
                     onClicked: root.refresh()
                 }
             }
