@@ -258,6 +258,9 @@ PlasmoidItem {
                     Layout.fillWidth: true
                     model: root.availableComponents
                     currentIndex: root.availableComponents.indexOf(root.selectedComponent)
+                    // A new model resets currentIndex to 0 after the binding above has already
+                    // run, so re-establish it or the box can disagree with the active filter.
+                    onModelChanged: currentIndex = Qt.binding(() => root.availableComponents.indexOf(root.selectedComponent))
                     onActivated: {
                         root.selectedComponent = currentText;
                         root.applyFilter();
