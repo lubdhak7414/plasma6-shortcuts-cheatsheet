@@ -310,9 +310,15 @@ function decodeShortcut(intVal, i18nFunc) {
 
     const keyCode = intVal & KEY_MASK;
     const keyName = KEY_NAMES[keyCode];
-    const resolvedKeyName = keyName !== undefined 
-        ? (i18nFunc ? i18nFunc(keyName) : keyName) 
-        : ("0x" + keyCode.toString(16).toUpperCase());
+    let resolvedKeyName;
+    if (keyName !== undefined) {
+        resolvedKeyName = i18nFunc ? i18nFunc(keyName) : keyName;
+    } else if (keyCode >= 0x20 && keyCode < 0x01000000 && keyCode <= 0x10FFFF) {
+        // Below Qt's special-key range a key code is the character's code point (e.g. Ö).
+        resolvedKeyName = String.fromCodePoint(keyCode);
+    } else {
+        resolvedKeyName = "0x" + keyCode.toString(16).toUpperCase();
+    }
 
     // Deduplicate if resolvedKeyName is already in parts to avoid e.g. "Meta+Meta"
     if (parts.indexOf(resolvedKeyName) === -1) {
