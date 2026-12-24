@@ -67,8 +67,8 @@ library needed; only the display path, no editing.
 2. **Decode shortcut key ints → readable strings**, wire into the list. *Done — modifiers and
    common/multimedia keys covered, falls back to raw hex for anything unmapped (verified against
    real bindings: Alt+F4, Meta+W, bare Meta, VolumeUp/Down, etc).*
-3. Search/filter (done) + "hide unbound" toggle (done). Component-name dropdown filter still open.
-4. Polish: per-component icons, "customized vs default" badge, empty-state messaging.
+3. Search/filter (done) + "hide unbound" toggle (done). Component-name dropdown filter (done).
+4. Polish: per-component icons (open), "customized vs default" badge (done), empty-state messaging.
 5. Package + submit to store.kde.org.
 
 ## Testing

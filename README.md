@@ -10,7 +10,7 @@ Plasma's own shortcut settings live several menus deep and only show one app at 
 
 ## Status
 
-Core functionality works end-to-end on a live Plasma 6 session: install it, and it fetches every global shortcut over D-Bus and renders it as readable text (`Ctrl+Shift+S` rather than a raw keycode). Search-by-text works; a component dropdown filter and a "customized vs. default" badge are the next two things planned (see `SPEC.md`).
+Working on a live Plasma 6 session: it fetches every global shortcut over D-Bus and renders it as readable text (`Ctrl+Shift+S` rather than a raw keycode), with text search, a component filter and a badge on shortcuts changed from their default.
 
 Getting it working against the real D-Bus API surfaced several bugs that wouldn't have shown up against documentation alone — the kind of thing you only find by actually running it:
 
@@ -53,8 +53,10 @@ find /usr/lib*/qt6/qml/org/kde/plasma -maxdepth 2 -name qmldir | xargs grep '^mo
 
 ## Roadmap
 
-1. Component-name dropdown filter (search-by-text is already in).
-2. A badge showing whether a shortcut has been customized from its default.
-3. Package for store.kde.org once the above are solid.
+1. Package for store.kde.org.
 
 See `SPEC.md` for the full design notes.
+
+## License
+
+GPL-3.0-or-later, see `LICENSE`.
