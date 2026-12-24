@@ -330,8 +330,8 @@ PlasmoidItem {
 
                                 Rectangle {
                                     visible: modelData.isCustomized
-                                    color: Kirigami.Theme.textColor
-                                    opacity: 0.15
+                                    // Alpha on the colour only: item opacity would also fade the label.
+                                    color: Qt.alpha(Kirigami.Theme.textColor, 0.15)
                                     radius: Kirigami.Units.smallSpacing / 2
                                     implicitWidth: customLabel.implicitWidth + Kirigami.Units.smallSpacing * 2
                                     implicitHeight: customLabel.implicitHeight + Kirigami.Units.smallSpacing
