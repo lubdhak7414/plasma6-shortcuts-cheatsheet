@@ -26,6 +26,7 @@ PlasmoidItem {
     // applyFilter() (defined on root) can't reach an id declared inside it directly.
     property string searchQuery: ""
     property var pendingComponents: []
+    property int failedComponents: 0
     property var availableComponents: [i18n("All Components")]
     property string selectedComponent: i18n("All Components")
 
@@ -58,6 +59,7 @@ PlasmoidItem {
                 console.warn("shortcutscheatsheet: command failed (exit " + exitCode + "):", stderr || sourceName);
                 if (sourceName.indexOf("allShortcutInfos") !== -1) {
                     // Skip failed component and continue
+                    failedComponents++;
                     fetchNextComponentShortcuts();
                 } else if (busy) {
                     errorMessage = stderr
@@ -94,6 +96,7 @@ PlasmoidItem {
                     accumulatedShortcuts = accumulatedShortcuts.concat(mapped);
                 } else {
                     console.warn("shortcutscheatsheet: expected array of shortcut infos, got:", typeof infos);
+                    failedComponents++;
                 }
                 fetchNextComponentShortcuts();
             }
@@ -137,6 +140,7 @@ PlasmoidItem {
         accumulatedShortcuts = [];
         errorMessage = "";
         pendingComponents = [];
+        failedComponents = 0;
         exec.connectSource(mkCmd("allComponents", ""));
     }
 
@@ -147,6 +151,9 @@ PlasmoidItem {
             exec.connectSource(cmd);
         } else {
             allShortcuts = accumulatedShortcuts;
+            if (failedComponents > 0 && allShortcuts.length === 0) {
+                errorMessage = i18n("Could not read any shortcuts from KGlobalAccel.");
+            }
             updateUniqueComponents();
             busy = false;
             applyFilter();
@@ -258,11 +265,25 @@ PlasmoidItem {
                     Layout.fillWidth: true
                     model: root.availableComponents
                     currentIndex: root.availableComponents.indexOf(root.selectedComponent)
+                    // A new model resets currentIndex to 0 after the binding above has already
+                    // run, so re-establish it or the box can disagree with the active filter.
+                    onModelChanged: currentIndex = Qt.binding(() => root.availableComponents.indexOf(root.selectedComponent))
                     onActivated: {
                         root.selectedComponent = currentText;
                         root.applyFilter();
                     }
                 }
+            }
+
+            PlasmaComponents3.Label {
+                Layout.fillWidth: true
+                visible: !root.busy && root.failedComponents > 0 && !root.errorMessage
+                text: i18np("%1 component could not be read, so this list is incomplete.",
+                            "%1 components could not be read, so this list is incomplete.",
+                            root.failedComponents)
+                color: Kirigami.Theme.neutralTextColor
+                font: Kirigami.Theme.smallFont
+                wrapMode: Text.WordWrap
             }
 
             PlasmaExtras.PlaceholderMessage {
@@ -309,8 +330,8 @@ PlasmoidItem {
 
                                 Rectangle {
                                     visible: modelData.isCustomized
-                                    color: Kirigami.Theme.textColor
-                                    opacity: 0.15
+                                    // Alpha on the colour only: item opacity would also fade the label.
+                                    color: Qt.alpha(Kirigami.Theme.textColor, 0.15)
                                     radius: Kirigami.Units.smallSpacing / 2
                                     implicitWidth: customLabel.implicitWidth + Kirigami.Units.smallSpacing * 2
                                     implicitHeight: customLabel.implicitHeight + Kirigami.Units.smallSpacing
